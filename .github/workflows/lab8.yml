@@ -1,0 +1,48 @@
+name: Lab8 - AI quality evaluation
+on:
+  workflow_dispatch:
+  push:
+    branches: [lab8, semester-investigation]
+    paths: ['lab8/**', '.github/workflows/lab8.yml', 'tensorflow_recommenders/**']
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache MovieLens 100K (tensorflow_datasets)
+        uses: actions/cache@v4
+        with:
+          path: ~/tensorflow_datasets
+          key: tfds-movielens-100k-v1
+
+      - name: Install TensorFlow (CPU) and TFRS from this fork
+        run: |
+          python -m pip install --upgrade pip
+          pip install tensorflow-cpu==2.15.1 tensorflow-datasets==4.9.4 absl-py
+          pip install -e . --no-deps
+
+      - name: Evidence - which code is running
+        run: |
+          echo "Commit SHA: $(git rev-parse HEAD)"
+          python -c "import tensorflow_recommenders as t, tensorflow as tf; print('TFRS file:', t.__file__); print('TFRS:', t.__version__); print('TF:', tf.__version__)"
+
+      - name: Run evaluation (popularity vs two-tower dim 32 vs dim 64, 3 seeds)
+        run: python lab8/eval_retrieval.py --k 10 --dims 32,64 --seeds 42,43,44 --epochs 5 --out lab8/results
+
+      - name: Publish results table to run summary
+        if: always()
+        run: cat lab8/results/results.md >> "$GITHUB_STEP_SUMMARY" || echo "No results produced" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab8-results
+          path: lab8/results/
